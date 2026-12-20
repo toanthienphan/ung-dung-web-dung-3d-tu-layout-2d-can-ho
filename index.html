@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dựng 3D căn hộ</title>
+<meta name="claude:search" content="Ứng dụng web dựng mô hình 3D từ bản vẽ mặt bằng 2D căn hộ. Tải ảnh layout lên, AI hoặc thuật toán dò tường tự động rồi hiện căn hộ 3D xoay được. Giống công cụ floor plan to 3D, phong cách bản vẽ kiến trúc trắng đen.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#1a1a19);--ink:light-dark(#111,#eeeeea);--mute:light-dark(#5b5b58,#a5a5a0);--plane:light-dark(#d8d8d4,#2a2a28);--line:light-dark(#111,#d8d8d4);--yel:#ffe600;--soft:light-dark(#efefec,#232322)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+header{display:flex;align-items:baseline;gap:16px;flex-wrap:wrap;padding:14px max(16px,2vw);border-bottom:1px solid var(--line)}
+h1{font-size:clamp(24px,3vw,34px);line-height:1.05;margin:0;font-weight:500;letter-spacing:-.01em}
+header p{margin:0;color:var(--mute);font-size:15px}
+main{display:grid;grid-template-columns:300px minmax(0,1fr) minmax(0,1.25fr);height:calc(100% - 64px);min-height:560px}
+aside{padding:16px;border-right:1px solid var(--line);overflow:auto;display:flex;flex-direction:column;gap:18px}
+section h2{font-size:13px;font-weight:700;margin:0 0 8px;color:var(--mute)}
+button,label.btn{font:inherit;font-size:15px;min-height:44px;padding:0 14px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+button:hover,label.btn:hover{background:var(--soft)}
+button:focus-visible,label.btn:focus-within,input:focus-visible,select:focus-visible{outline:3px solid var(--yel);outline-offset:1px}
+button.go{background:var(--yel);color:#111;border-color:#111;font-weight:700}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+button:disabled{opacity:.45;cursor:default}
+.row{display:flex;flex-wrap:wrap;gap:6px}.row>*{flex:1 1 auto}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.f{display:grid;grid-template-columns:1fr 88px;align-items:center;gap:8px;font-size:15px;margin-bottom:6px}
+input[type=number],select{font:inherit;font-size:16px;height:40px;padding:0 8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);width:100%}
+input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+.note{font-size:13px;color:var(--mute);margin:6px 0 0}
+#status{font-size:14px;padding:8px 10px;background:var(--soft);border-left:4px solid var(--line);min-height:40px}
+#status.busy{border-left-color:var(--yel)}
+.pane{position:relative;display:flex;flex-direction:column;border-right:1px solid var(--line)}
+.pane:last-child{border-right:0}
+.bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px;border-bottom:1px solid var(--line)}
+.bar b{font-weight:500;font-size:15px;margin-right:auto;padding-left:4px}
+.bar button{min-height:38px;padding:0 10px;font-size:14px}
+#c2,#c3{flex:1;position:relative;overflow:hidden}
+#c2{background:var(--plane)}
+#c2 canvas{display:block;width:100%;height:100%;touch-action:none}
+#c3 canvas{display:block;position:absolute;inset:0}
+#c2 canvas{position:absolute;inset:0}
+#stats{position:absolute;left:10px;bottom:10px;font-size:13px;background:var(--bg);padding:4px 8px;border:1px solid var(--line);pointer-events:none}
+#legend{position:absolute;right:10px;bottom:10px;font-size:13px;color:var(--mute);pointer-events:none;text-align:right}
+#drop{position:absolute;inset:0;display:none;place-items:center;background:color-mix(in srgb,var(--yel) 70%,transparent);font-size:22px;font-weight:700;color:#111;z-index:5}
+#c2.over #drop{display:grid}
+@media(max-width:1100px){main{grid-template-columns:280px minmax(0,1fr);grid-template-rows:minmax(380px,1fr) minmax(380px,1fr);height:auto}aside{grid-row:span 2}.pane:last-child{grid-column:2}}
+@media(max-width:720px){main{display:flex;flex-direction:column;height:auto}aside{border-right:0;border-bottom:1px solid var(--line)}.pane{height:70vh;min-height:380px;border-right:0;border-bottom:1px solid var(--line)}}
+</style>
+</head>
+<body>
+<header>
+<h1>Dựng 3D căn hộ</h1>
+<p>Đưa ảnh mặt bằng 2D vào, nhận lại căn hộ 3D xoay được.</p>
+</header>
+<main>
+<aside>
+<section>
+<h2>1. Bản vẽ mặt bằng</h2>
+<div class="row">
+<label class="btn" for="file">Tải ảnh lên<input id="file" type="file" accept="image/png,image/jpeg,image/webp"></label>
+<button id="sample">Bản vẽ mẫu</button>
+</div>
+<p class="note">Hoặc kéo thả ảnh JPG/PNG vào khung bản vẽ. Ảnh rõ nét, tường tô đậm cho kết quả tốt nhất.</p>
+<div class="f" style="margin-top:10px"><label for="imgW">Chiều ngang bản vẽ (m)</label><input id="imgW" type="number" min="2" max="200" step="0.1" value="12"></div>
+</section>
+<section>
+<h2>2. Nhận diện</h2>
+<div class="row">
+<button id="ai" class="go" hidden>Nhận diện bằng AI</button>
+<button id="detect">Dò tường tự động</button>
+</div>
+<div class="f" style="margin-top:8px"><label for="thr">Độ đậm nét tường</label><input id="thr" type="number" min="30" max="220" step="5" value="110"></div>
+<p class="note" id="aiNote">Dò tự động chạy ngay trong trình duyệt. AI đọc cả cửa đi, cửa sổ và tên phòng.</p>
+</section>
+<section>
+<h2>3. Thông số 3D</h2>
+<div class="f"><label for="wallH">Chiều cao tường (m)</label><input id="wallH" type="number" min="1" max="6" step="0.1" value="2.8"></div>
+<div class="f"><label for="wallT">Độ dày tường (m)</label><input id="wallT" type="number" min="0.05" max="0.6" step="0.01" value="0.2"></div>
+<input id="doorH" type="hidden" value="2.1"><input id="sill" type="hidden" value="0.9"><input id="furn" type="hidden" value="0"><input id="floorT" type="hidden" value="wood">
+</section>
+<div id="status" role="status">Đang mở căn hộ mẫu 2 phòng ngủ.</div>
+</aside>
+
+<div class="pane">
+<div class="bar"><b>Bản vẽ 2D</b>
+</div>
+<div id="c2"><canvas id="cv"></canvas><div id="drop">Thả ảnh mặt bằng vào đây</div><div id="legend">Tường nhận diện được tô đen trên ảnh</div></div>
+</div>
+
+<div class="pane">
+<div class="bar"><b>Mô hình 3D</b>
+<button id="vPersp" aria-pressed="true">Phối cảnh</button>
+<button id="vTop" aria-pressed="false">Từ trên</button>
+</div>
+<div id="c3"><div id="stats"></div></div>
+</div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const statusEl = $('status');
+const say = (t, busy) => { statusEl.textContent = t; statusEl.classList.toggle('busy', !!busy); };
+
+/* ---------- plan model (meters) ---------- */
+let uid = 1;
+let plan = { walls: [], openings: [], rooms: [] };
+let bg = null;          // {img, url, w, h} pixel size
+let bgBlob = null;
+const P = () => ({ H: +$('wallH').value || 2.8, T: +$('wallT').value || 0.2, D: +$('doorH').value || 2.1, S: +$('sill').value || 0.9, W: +$('imgW').value || 12 });
+const hist = [];
+function push() { hist.push(JSON.stringify(plan)); if (hist.length > 80) hist.shift(); }
+function undo() { if (!hist.length) return; plan = JSON.parse(hist.pop()); changed(); }
+
+const ROOMC = { bedroom: '#c9b79a', living: '#cfc6b4', kitchen: '#bfc3c2', bath: '#b9c6cc', dining: '#d1c2a4', balcony: '#bdbdb5', other: '#c8c6bf' };
+const RNAME = { bedroom: 'Phòng ngủ', living: 'Phòng khách', kitchen: 'Bếp', bath: 'WC', dining: 'Ăn', balcony: 'Ban công', other: 'Phòng' };
+
+function samplePlan() {
+  uid = 1;
+  const w = (x1, y1, x2, y2) => ({ id: uid++, x1, y1, x2, y2 });
+  const walls = [w(0,0,12,0), w(12,0,12,8.4), w(12,8.4,0,8.4), w(0,8.4,0,0), w(4.2,0,4.2,8.4), w(0,4.4,4.2,4.4), w(4.2,2.6,6.4,2.6), w(6.4,0,6.4,2.6), w(9,0,9,2)];
+  const o = (wi, t, len, kind) => ({ wall: walls[wi].id, t, len, kind });
+  return {
+    walls,
+    openings: [o(4,3.6,.9,'door'), o(4,5.2,.9,'door'), o(6,1.1,.8,'door'), o(2,1.5,1,'door'),
+      o(0,2.1,1.6,'window'), o(0,7.7,1.2,'window'), o(0,10.5,1.4,'window'), o(3,2,1.6,'window'), o(1,6,2.4,'window'), o(2,5.5,2.4,'window')],
+    rooms: [
+      { name: 'Phòng ngủ 1', type: 'bedroom', poly: [[0,0],[4.2,0],[4.2,4.4],[0,4.4]] },
+      { name: 'Phòng ngủ 2', type: 'bedroom', poly: [[0,4.4],[4.2,4.4],[4.2,8.4],[0,8.4]] },
+      { name: 'WC', type: 'bath', poly: [[4.2,0],[6.4,0],[6.4,2.6],[4.2,2.6]] },
+      { name: 'Ăn', type: 'dining', poly: [[6.4,0],[9,0],[9,3.6],[6.4,3.6]] },
+      { name: 'Bếp', type: 'kitchen', poly: [[9,0],[12,0],[12,3.6],[9,3.6]] },
+      { name: 'Phòng khách', type: 'living', poly: [[4.2,2.6],[6.4,2.6],[6.4,3.6],[12,3.6],[12,8.4],[4.2,8.4]] }
+    ]
+  };
+}
+
+/* draw a plan as a 2D architectural drawing (used as the sample image) */
+function drawPlanImage(p, ppm) {
+  const W = 12, H = 8.4, pad = 0.6;
+  const c = document.createElement('canvas');
+  c.width = Math.round((W + pad * 2) * ppm); c.height = Math.round((H + pad * 2) * ppm);
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  g.translate(pad * ppm, pad * ppm); g.scale(ppm, ppm);
+  g.fillStyle = '#111';
+  for (const w of p.walls) {
+    const L = Math.hypot(w.x2 - w.x1, w.y2 - w.y1), ux = (w.x2 - w.x1) / L, uy = (w.y2 - w.y1) / L;
+    const ops = p.openings.filter(o => o.wall === w.id).sort((a, b) => a.t - b.t);
+    let cur = -0.1;
+    const seg = (s, e) => { g.save(); g.translate(w.x1 + ux * s, w.y1 + uy * s); g.rotate(Math.atan2(uy, ux)); g.fillRect(0, -0.1, e - s, 0.2); g.restore(); };
+    for (const o of ops) {
+      const s = o.t - o.len / 2, e = o.t + o.len / 2;
+      if (s > cur) seg(cur, s);
+      g.save(); g.translate(w.x1 + ux * s, w.y1 + uy * s); g.rotate(Math.atan2(uy, ux)); g.lineWidth = 0.025; g.strokeStyle = '#111';
+      if (o.kind === 'window') { g.strokeRect(0, -0.1, o.len, 0.2); g.beginPath(); g.moveTo(0, 0); g.lineTo(o.len, 0); g.stroke(); }
+      else { g.beginPath(); g.moveTo(0, 0); g.lineTo(0, o.len); g.arc(0, 0, o.len, Math.PI / 2, 0, true); g.stroke(); }
+      g.restore(); cur = e;
+    }
+    seg(cur, L + 0.1);
+  }
+  g.font = '0.32px Hanken Grotesk, sans-serif'; g.textAlign = 'center'; g.fillStyle = '#333';
+  for (const r of p.rooms) { const [cx, cy] = centroid(r.poly); g.fillText(r.name, cx, cy); g.fillText(area(r.poly).toFixed(1) + ' m²', cx, cy + 0.42); }
+  return { canvas: c, wm: W + pad * 2, ox: -pad, oy: -pad };
+}
+
+function area(poly) { let a = 0; for (let i = 0; i < poly.length; i++) { const [x1, y1] = poly[i], [x2, y2] = poly[(i + 1) % poly.length]; a += x1 * y2 - x2 * y1; } return Math.abs(a / 2); }
+function centroid(poly) {
+  let a = 0, cx = 0, cy = 0;
+  for (let i = 0; i < poly.length; i++) { const [x1, y1] = poly[i], [x2, y2] = poly[(i + 1) % poly.length], f = x1 * y2 - x2 * y1; a += f; cx += (x1 + x2) * f; cy += (y1 + y2) * f; }
+  if (Math.abs(a) < 1e-6) return poly[0];
+  return [cx / (3 * a), cy / (3 * a)];
+}
+
+/* background image placement: image origin at (ox,oy) meters, width = imgW meters */
+let bgOff = { ox: 0, oy: 0 };
+function setBackground(srcCanvasOrImg, blob, wm, off) {
+  bg = { img: srcCanvasOrImg, w: srcCanvasOrImg.width, h: srcCanvasOrImg.height };
+  bgBlob = blob || null;
+  bgOff = off || { ox: 0, oy: 0 };
+  if (wm) $('imgW').value = +wm.toFixed(2);
+  draw2d();
+}
+const mpp = () => P().W / (bg ? bg.w : 1);
+
+function loadFile(f) {
+  if (!f || !/^image\//.test(f.type)) { say('Hãy chọn một ảnh JPG, PNG hoặc WebP.'); return; }
+  const img = new Image();
+  img.onload = () => {
+    push(); plan = { walls: [], openings: [], rooms: [] };
+    setBackground(img, f, null, { ox: 0, oy: 0 });
+    say('Đã nạp ảnh ' + img.width + '×' + img.height + ' px. Đặt chiều ngang thực tế rồi bấm nhận diện.');
+    changed();
+  };
+  img.onerror = () => say('Không đọc được ảnh này.');
+  img.src = URL.createObjectURL(f);
+}
+$('file').addEventListener('change', e => loadFile(e.target.files[0]));
+const c2 = $('c2');
+['dragenter', 'dragover'].forEach(ev => c2.addEventListener(ev, e => { e.preventDefault(); c2.classList.add('over'); }));
+['dragleave', 'drop'].forEach(ev => c2.addEventListener(ev, e => { e.preventDefault(); c2.classList.remove('over'); }));
+c2.addEventListener('drop', e => loadFile(e.dataTransfer.files[0]));
+
+function loadSample(withPlan) {
+  const sp = samplePlan();
+  const d = drawPlanImage(sp, 60);
+  d.canvas.toBlob(b => { bgBlob = b; });
+  setBackground(d.canvas, null, d.wm, { ox: d.ox, oy: d.oy });
+  push();
+  plan = withPlan ? sp : { walls: [], openings: [], rooms: [] };
+  changed();
+}
+$('sample').onclick = () => { loadSample(false); say('Đã nạp bản vẽ mẫu (12 × 8,4 m). Bấm "Dò tường tự động" để dựng 3D.'); };
+
+/* ---------- pixel wall detection ---------- */
+function detect() {
+  if (!bg) { say('Chưa có ảnh bản vẽ.'); return; }
+  const max = 700, s = Math.min(1, max / Math.max(bg.w, bg.h));
+  const w = Math.round(bg.w * s), h = Math.round(bg.h * s);
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.drawImage(bg.img, 0, 0, w, h);
+  const d = g.getImageData(0, 0, w, h).data, thr = +$('thr').value || 110;
+  const dark = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) dark[i] = (d[i * 4] * .3 + d[i * 4 + 1] * .59 + d[i * 4 + 2] * .11) < thr ? 1 : 0;
+  // remove thin strokes: erode by 1px (keeps thick walls, drops text, door arcs, window lines)
+  const minT = Math.max(2, Math.round(Math.max(w, h) / 250));
+  const er = new Uint8Array(w * h), r = Math.floor(minT / 2);
+  for (let y = r; y < h - r; y++) for (let x = r; x < w - r; x++) {
+    let ok = 1;
+    for (let k = -r; k <= r && ok; k++) if (!dark[y * w + x + k] || !dark[(y + k) * w + x]) ok = 0;
+    er[y * w + x] = ok;
+  }
+  // dilate back
+  const m = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (er[y * w + x]) for (let k = -r; k <= r; k++) for (let j = -r; j <= r; j++) { const yy = y + k, xx = x + j; if (yy >= 0 && yy < h && xx >= 0 && xx < w) m[yy * w + xx] = dark[yy * w + xx]; }
+  const minL = Math.max(8, Math.round(Math.max(w, h) * 0.025)), maxT = Math.round(Math.max(w, h) * 0.05);
+  const rects = (get, A, B) => {         // scan lines along A, rows along B
+    const out = [], open = [];
+    for (let b = 0; b <= B; b++) {
+      const runs = [];
+      if (b < B) { let st = -1; for (let a = 0; a <= A; a++) { const v = a < A && get(a, b); if (v && st < 0) st = a; if (!v && st >= 0) { if (a - st >= minL) runs.push([st, a]); st = -1; } } }
+      const next = [];
+      for (const o of open) {
+        const i = runs.findIndex(rn => Math.abs(rn[0] - o.a0) <= 2 && Math.abs(rn[1] - o.a1) <= 2);
+        if (i >= 0) { o.a0 = Math.min(o.a0, runs[i][0]); o.a1 = Math.max(o.a1, runs[i][1]); o.b1 = b + 1; runs.splice(i, 1); next.push(o); }
+        else out.push(o);
+      }
+      for (const rn of runs) next.push({ a0: rn[0], a1: rn[1], b0: b, b1: b + 1 });
+      open.length = 0; open.push(...next);
+    }
+    return out.filter(o => { const t = o.b1 - o.b0, L = o.a1 - o.a0; return t >= minT && t <= maxT && L >= 2.5 * t; });
+  };
+  const hr = rects((a, b) => m[b * w + a], w, h), vr = rects((a, b) => m[a * w + b], h, w);
+  const k = mpp() / s, ox = bgOff.ox, oy = bgOff.oy, walls = [];
+  let tSum = 0;
+  for (const o of hr) { const t = o.b1 - o.b0, y = (o.b0 + o.b1) / 2; walls.push({ id: uid++, x1: ox + (o.a0 + t / 2) * k, y1: oy + y * k, x2: ox + (o.a1 - t / 2) * k, y2: oy + y * k }); tSum += t; }
+  for (const o of vr) { const t = o.b1 - o.b0, x = (o.b0 + o.b1) / 2; walls.push({ id: uid++, x1: ox + x * k, y1: oy + (o.a0 + t / 2) * k, x2: ox + x * k, y2: oy + (o.a1 - t / 2) * k }); tSum += t; }
+  if (!walls.length) { say('Không thấy tường nào. Thử tăng "Độ đậm nét tường" hoặc dùng ảnh rõ hơn.'); return; }
+  push();
+  plan = { walls: walls.map(snapWall), openings: [], rooms: [] };
+  $('wallT').value = Math.min(0.4, Math.max(0.08, tSum / walls.length * k)).toFixed(2);
+  changed();
+  say('Dò được ' + walls.length + ' đoạn tường. Khoảng trống trên tường được giữ làm lối đi.');
+}
+const r2 = v => Math.round(v * 100) / 100;
+const snapWall = w => ({ ...w, x1: r2(w.x1), y1: r2(w.y1), x2: r2(w.x2), y2: r2(w.y2) });
+$('detect').onclick = detect;
+
+/* ---------- AI recognition (Claude, via page capability) ---------- */
+let sampleFn = null;
+(async () => {
+  try {
+    const s = await window.claude?.use?.('sample');
+    if (!s) return;
+    const lim = await s.limits?.();
+    if (lim && !lim.images) return;
+    sampleFn = s; $('ai').hidden = false;
+  } catch (e) {}
+})();
+const toBlob = () => new Promise(res => {
+  if (bgBlob) return res(bgBlob);
+  const c = document.createElement('canvas'), s = Math.min(1, 1600 / Math.max(bg.w, bg.h));
+  c.width = bg.w * s; c.height = bg.h * s; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(bg.img, 0, 0, c.width, c.height);
+  c.toBlob(res, 'image/png');
+});
+$('ai').onclick = async () => {
+  if (!bg) { say('Chưa có ảnh bản vẽ.'); return; }
+  const btn = $('ai'); btn.disabled = true; say('AI đang đọc bản vẽ…', true);
+  try {
+    const blob = await toBlob();
+    const prompt = `You are reading an apartment floor plan image. Return ONLY JSON, no prose:
+{"walls":[{"x1":0,"y1":0,"x2":0,"y2":0}],"openings":[{"x":0,"y":0,"len":0,"kind":"door|window"}],"rooms":[{"name":"","type":"bedroom|living|kitchen|bath|dining|balcony|other","poly":[[0,0]]}],"width_m":0}
+Coordinates are fractions of the image width (x) and image width too for y (so y can exceed 1 for tall images), origin top-left. Walls are centerlines of every structural wall, straight segments, connected at corners; split walls at T-junctions is not needed. Openings: center point of each door and window on a wall, len is its width as a fraction of image width. Rooms: polygon of each room. Names in the language written on the plan (Vietnamese if none). width_m: estimated real width of the whole image in meters from dimension labels, or 0 if unknown. Image aspect ratio (h/w) is ${(bg.h / bg.w).toFixed(3)}.`;
+    const r = await sampleFn(prompt, { images: [blob], modelTier: 'complex', onText: ({ text }) => say('AI đang đọc bản vẽ… ' + text.length + ' ký tự', true) });
+    const js = JSON.parse(r.text.slice(r.text.indexOf('{'), r.text.lastIndexOf('}') + 1));
+    if (js.width_m > 2 && js.width_m < 200) $('imgW').value = (+js.width_m).toFixed(1);
+    const W = P().W, ox = bgOff.ox, oy = bgOff.oy, n = v => Number(v) || 0;
+    const walls = (js.walls || []).map(w => snapWall({ id: uid++, x1: ox + n(w.x1) * W, y1: oy + n(w.y1) * W, x2: ox + n(w.x2) * W, y2: oy + n(w.y2) * W })).filter(w => Math.hypot(w.x2 - w.x1, w.y2 - w.y1) > 0.2);
+    const tmp = { walls, openings: [], rooms: [] };
+    for (const o of js.openings || []) { const hit = nearestWall(ox + n(o.x) * W, oy + n(o.y) * W, 0.6, tmp); if (hit) tmp.openings.push({ wall: hit.w.id, t: r2(hit.t), len: Math.max(0.5, Math.min(3, r2(n(o.len) * W) || 0.9)), kind: o.kind === 'window' ? 'window' : 'door' }); }
+    tmp.rooms = (js.rooms || []).filter(r => Array.isArray(r.poly) && r.poly.length >= 3).map(r => ({ name: String(r.name || '').slice(0, 40), type: ROOMC[r.type] ? r.type : 'other', poly: r.poly.map(([x, y]) => [r2(ox + n(x) * W), r2(oy + n(y) * W)]) }));
+    if (!walls.length) throw { message: 'AI không tìm thấy tường.' };
+    push(); plan = tmp; changed();
+    say('AI nhận diện ' + walls.length + ' tường, ' + tmp.openings.length + ' cửa, ' + tmp.rooms.length + ' phòng.');
+  } catch (e) {
+    say(e && e.code === 'not_granted' ? 'AI chưa được cấp quyền. Dùng "Dò tường tự động".' : 'AI chưa đọc được: ' + (e && e.message || 'lỗi không rõ') + '. Thử "Dò tường tự động".');
+    if (e && e.code === 'not_granted') $('ai').hidden = true;
+  }
+  btn.disabled = false;
+};
+
+/* ---------- 2D editor ---------- */
+const cv = $('cv'), g2 = cv.getContext('2d');
+let hover = null, chain = null; const tool = null, view = { s: 40, x: 20, y: 20 };
+function bounds() {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const add = (x, y) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); };
+  if (bg) { add(bgOff.ox, bgOff.oy); add(bgOff.ox + P().W, bgOff.oy + bg.h * mpp()); }
+  for (const w of plan.walls) { add(w.x1, w.y1); add(w.x2, w.y2); }
+  if (x0 === Infinity) return [0, 0, 10, 8];
+  return [x0, y0, x1, y1];
+}
+function fit() {
+  const r = cv.getBoundingClientRect(), [x0, y0, x1, y1] = bounds(), pad = 24;
+  view.s = Math.min((r.width - pad * 2) / Math.max(1, x1 - x0), (r.height - pad * 2) / Math.max(1, y1 - y0));
+  view.x = (r.width - (x1 - x0) * view.s) / 2 - x0 * view.s; view.y = (r.height - (y1 - y0) * view.s) / 2 - y0 * view.s;
+}
+const toS = (x, y) => [x * view.s + view.x, y * view.s + view.y];
+const toW = (sx, sy) => [(sx - view.x) / view.s, (sy - view.y) / view.s];
+function css(n) { return getComputedStyle(document.body).getPropertyValue(n).trim(); }
+function draw2d() {
+  const r = cv.getBoundingClientRect(), dpr = devicePixelRatio || 1;
+  if (!r.width) return;
+  cv.width = r.width * dpr; cv.height = r.height * dpr;
+  g2.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g2.clearRect(0, 0, r.width, r.height);
+  // grid 1m
+  g2.strokeStyle = 'rgba(128,128,128,.18)'; g2.lineWidth = 1;
+  const [gx0, gy0] = toW(0, 0), [gx1, gy1] = toW(r.width, r.height);
+  g2.beginPath();
+  for (let x = Math.ceil(gx0); x < gx1; x++) { const [sx] = toS(x, 0); g2.moveTo(sx, 0); g2.lineTo(sx, r.height); }
+  for (let y = Math.ceil(gy0); y < gy1; y++) { const [, sy] = toS(0, y); g2.moveTo(0, sy); g2.lineTo(r.width, sy); }
+  g2.stroke();
+  if (bg) { const [sx, sy] = toS(bgOff.ox, bgOff.oy); g2.globalAlpha = .55; g2.drawImage(bg.img, sx, sy, P().W * view.s, bg.h * mpp() * view.s); g2.globalAlpha = 1; }
+  // rooms
+  for (const rm of plan.rooms) {
+    g2.fillStyle = ROOMC[rm.type] + '66'; g2.beginPath(); rm.poly.forEach(([x, y], i) => { const [sx, sy] = toS(x, y); i ? g2.lineTo(sx, sy) : g2.moveTo(sx, sy); }); g2.fill();
+  }
+  // walls
+  const T = P().T;
+  for (const w of plan.walls) {
+    const [a, b] = [toS(w.x1, w.y1), toS(w.x2, w.y2)];
+    g2.strokeStyle = hover && hover.w === w && tool === 'erase' && !hover.o ? '#e0301e' : '#111';
+    g2.lineWidth = Math.max(3, T * view.s); g2.lineCap = 'square';
+    g2.beginPath(); g2.moveTo(...a); g2.lineTo(...b); g2.stroke();
+  }
+  for (const o of plan.openings) {
+    const w = plan.walls.find(w => w.id === o.wall); if (!w) continue;
+    const L = Math.hypot(w.x2 - w.x1, w.y2 - w.y1), ux = (w.x2 - w.x1) / L, uy = (w.y2 - w.y1) / L;
+    const a = toS(w.x1 + ux * (o.t - o.len / 2), w.y1 + uy * (o.t - o.len / 2)), b = toS(w.x1 + ux * (o.t + o.len / 2), w.y1 + uy * (o.t + o.len / 2));
+    g2.lineCap = 'butt'; g2.strokeStyle = hover && hover.o === o ? '#e0301e' : (o.kind === 'door' ? '#ffe600' : '#5fb4e6');
+    g2.lineWidth = Math.max(4, T * view.s + 1); g2.beginPath(); g2.moveTo(...a); g2.lineTo(...b); g2.stroke();
+  }
+  for (const rm of plan.rooms) {
+    const [cx, cy] = toS(...centroid(rm.poly));
+    g2.fillStyle = '#111'; g2.font = '500 13px Hanken Grotesk, sans-serif'; g2.textAlign = 'center';
+    g2.fillText(rm.name || RNAME[rm.type], cx, cy); g2.fillStyle = '#444'; g2.fillText(area(rm.poly).toFixed(1) + ' m²', cx, cy + 16);
+  }
+  // chain preview
+  if (tool === 'wall' && chain && hover && hover.p) {
+    g2.strokeStyle = '#e0a800'; g2.lineWidth = Math.max(3, T * view.s); g2.setLineDash([6, 4]);
+    g2.beginPath(); g2.moveTo(...toS(...chain)); g2.lineTo(...toS(...hover.p)); g2.stroke(); g2.setLineDash([]);
+    const len = Math.hypot(hover.p[0] - chain[0], hover.p[1] - chain[1]), [mx, my] = toS((chain[0] + hover.p[0]) / 2, (chain[1] + hover.p[1]) / 2);
+    g2.fillStyle = '#111'; g2.font = '700 13px Hanken Grotesk, sans-serif'; g2.fillText(len.toFixed(2) + ' m', mx, my - 10);
+  }
+  if (tool === 'wall' && hover && hover.p) { const [sx, sy] = toS(...hover.p); g2.fillStyle = '#ffe600'; g2.strokeStyle = '#111'; g2.lineWidth = 1.5; g2.beginPath(); g2.arc(sx, sy, 6, 0, 7); g2.fill(); g2.stroke(); }
+  if ((tool === 'door' || tool === 'window') && hover && hover.hit) {
+    const { w, t } = hover.hit, L = Math.hypot(w.x2 - w.x1, w.y2 - w.y1), ux = (w.x2 - w.x1) / L, uy = (w.y2 - w.y1) / L, len = tool === 'door' ? 0.9 : 1.4;
+    g2.strokeStyle = tool === 'door' ? '#ffe600' : '#5fb4e6'; g2.globalAlpha = .7; g2.lineWidth = Math.max(4, T * view.s + 1);
+    g2.beginPath(); g2.moveTo(...toS(w.x1 + ux * (t - len / 2), w.y1 + uy * (t - len / 2))); g2.lineTo(...toS(w.x1 + ux * (t + len / 2), w.y1 + uy * (t + len / 2))); g2.stroke(); g2.globalAlpha = 1;
+  }
+}
+function nearestWall(x, y, maxD, p = plan) {
+  let best = null;
+  for (const w of p.walls) {
+    const dx = w.x2 - w.x1, dy = w.y2 - w.y1, L2 = dx * dx + dy * dy; if (!L2) continue;
+    const u = Math.max(0, Math.min(1, ((x - w.x1) * dx + (y - w.y1) * dy) / L2)), d = Math.hypot(w.x1 + u * dx - x, w.y1 + u * dy - y);
+    if (d < maxD && (!best || d < best.d)) best = { w, t: u * Math.sqrt(L2), d };
+  }
+  return best;
+}
+function snapPoint(x, y, from) {
+  const R = 12 / view.s;
+  for (const w of plan.walls) for (const [px, py] of [[w.x1, w.y1], [w.x2, w.y2]]) if (Math.hypot(px - x, py - y) < R) return [px, py];
+  if (from) { if (Math.abs(x - from[0]) < Math.abs(y - from[1]) * 0.14) x = from[0]; else if (Math.abs(y - from[1]) < Math.abs(x - from[0]) * 0.14) y = from[1]; }
+  return [Math.round(x * 20) / 20, Math.round(y * 20) / 20];
+}
+function evPos(e) { const r = cv.getBoundingClientRect(); return toW(e.clientX - r.left, e.clientY - r.top); }
+function hoverAt(x, y) {
+  if (tool === 'wall') return { p: snapPoint(x, y, chain) };
+  const hit = nearestWall(x, y, 14 / view.s);
+  if (tool === 'erase') {
+    const o = plan.openings.find(o => { const w = plan.walls.find(w => w.id === o.wall); if (!w) return false; const h = nearestWall(x, y, 14 / view.s, { walls: [w] }); return h && Math.abs(h.t - o.t) < o.len / 2; });
+    return o ? { o } : hit ? { w: hit.w } : null;
+  }
+  return hit ? { hit } : null;
+}
+/* ---------- 3D ---------- */
+const box3 = $('c3');
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1));
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputEncoding = THREE.sRGBEncoding;
+box3.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+const cam = new THREE.PerspectiveCamera(40, 1, 0.1, 500);
+const ctl = new THREE.OrbitControls(cam, renderer.domElement);
+ctl.enableDamping = true; ctl.maxPolarAngle = Math.PI / 2 - 0.02;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8478, 0.75));
+const sun = new THREE.DirectionalLight(0xffffff, 0.85);
+sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.02;
+scene.add(sun, sun.target);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.ShadowMaterial({ opacity: 0.18 }));
+ground.rotation.x = -Math.PI / 2; ground.position.y = -0.02; ground.receiveShadow = true; scene.add(ground);
+let model = new THREE.Group(); model.name = 'CanHo'; scene.add(model);
+
+const M = {
+  wall: new THREE.MeshStandardMaterial({ color: 0xf3f2ee, roughness: .92 }),
+  cap: new THREE.MeshStandardMaterial({ color: 0x1b1b1a, roughness: .8 }),
+  glass: new THREE.MeshStandardMaterial({ color: 0x9fd0ee, roughness: .05, metalness: .1, transparent: true, opacity: .35 }),
+  frame: new THREE.MeshStandardMaterial({ color: 0x2b2b2a, roughness: .6 }),
+  door: new THREE.MeshStandardMaterial({ color: 0x8a6a4a, roughness: .7 }),
+  fab: new THREE.MeshStandardMaterial({ color: 0x9aa3a6, roughness: .95 }),
+  wood: new THREE.MeshStandardMaterial({ color: 0xa98058, roughness: .75 }),
+  white: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .4 }),
+  yel: new THREE.MeshStandardMaterial({ color: 0xffe600, roughness: .6 })
+};
+function floorTex(kind) {
+  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
+  if (kind === 'wood') { for (let i = 0; i < 8; i++) { g.fillStyle = `hsl(30,${32 + (i * 7) % 10}%,${50 + (i * 13) % 9}%)`; g.fillRect(0, i * 32, 256, 32); g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(0, i * 32, 256, 1.5); g.fillRect((i * 97) % 256, i * 32, 1.5, 32); } }
+  else if (kind === 'tile') { g.fillStyle = '#e9e6df'; g.fillRect(0, 0, 256, 256); g.fillStyle = '#cfcbc2'; for (let i = 0; i < 4; i++) { g.fillRect(i * 64, 0, 2, 256); g.fillRect(0, i * 64, 256, 2); } }
+  else { g.fillStyle = '#b8b7b2'; g.fillRect(0, 0, 256, 256); for (let i = 0; i < 1400; i++) { g.fillStyle = `rgba(${Math.random() < .5 ? '0,0,0' : '255,255,255'},.06)`; g.fillRect(Math.random() * 256, Math.random() * 256, 2, 2); } }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(kind === 'wood' ? .6 : .5, kind === 'wood' ? .6 : .5); t.encoding = THREE.sRGBEncoding; return t;
+}
+const texCache = {};
+function label(text, sub) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 160; const g = c.getContext('2d');
+  g.fillStyle = '#111'; g.font = '500 54px Hanken Grotesk, sans-serif'; g.textAlign = 'center'; g.fillText(text, 256, 70);
+  g.fillStyle = '#444'; g.font = '400 40px Hanken Grotesk, sans-serif'; g.fillText(sub, 256, 126);
+  const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false }));
+  s.scale.set(1.9, .6, 1); s.renderOrder = 10; s.userData.label = true; return s;
+}
+function bx(w, h, d, mat, x, y, z, ry = 0, parent = model) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.rotation.y = ry; m.castShadow = m.receiveShadow = true; parent.add(m); return m;
+}
+function furnish(r, cx, cz, rw, rd) {
+  const fit = (w, d) => w < rw - .4 && d < rd - .4;
+  const t = r.type;
+  if (t === 'bedroom' && fit(1.6, 2)) { bx(1.6, .45, 2, M.fab, cx, .225, cz); bx(1.6, .9, .08, M.wood, cx, .45, cz - 1); bx(1.4, .12, .4, M.white, cx, .51, cz - .72); bx(1.6, .06, 1.1, M.yel, cx, .48, cz + .35); }
+  else if (t === 'living' && fit(2.2, 2)) { bx(2.2, .42, .9, M.fab, cx, .21, cz - .6); bx(2.2, .45, .2, M.fab, cx, .55, cz - .98); bx(1.1, .38, .6, M.wood, cx, .19, cz + .45); }
+  else if (t === 'kitchen' && fit(2, .6)) { bx(Math.min(2.4, rw - .5), .9, .6, M.white, cx, .45, cz); bx(Math.min(2.4, rw - .5), .04, .62, M.cap, cx, .92, cz); }
+  else if (t === 'dining' && fit(1.6, 1.6)) { bx(1.5, .05, .85, M.wood, cx, .74, cz); bx(.08, .72, .08, M.cap, cx, .36, cz); for (const [dx, dz] of [[-.45, -.65], [.45, -.65], [-.45, .65], [.45, .65]]) bx(.42, .45, .42, M.fab, cx + dx, .225, cz + dz); }
+  else if (t === 'bath' && fit(.8, .8)) { bx(.4, .4, .6, M.white, cx - .3, .2, cz); bx(.55, .8, .45, M.white, cx + .4, .4, cz); }
+}
+let lastFloor = '';
+function build() {
+  scene.remove(model); model.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material && o.material.map && !o.material.map.isShared) { o.material.map.dispose(); o.material.dispose(); } });
+  model = new THREE.Group(); model.name = 'CanHo'; scene.add(model);
+  const { H, T, D, S } = P(), furn = $('furn').value === '1', fk = $('floorT').value;
+  if (!texCache[fk]) { texCache[fk] = floorTex(fk); texCache[fk].isShared = true; }
+  // floors
+  const [x0, y0, x1, y1] = plan.walls.length ? bounds2() : [0, 0, 0, 0];
+  if (plan.walls.length) {
+    const base = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0 + T, 0.06, y1 - y0 + T), new THREE.MeshStandardMaterial({ map: texCache[fk], roughness: .8 }));
+    base.position.set((x0 + x1) / 2, -0.03, (y0 + y1) / 2); base.receiveShadow = true; model.add(base);
+  }
+  for (const r of plan.rooms) {
+    const sh = new THREE.Shape(r.poly.map(([x, y]) => new THREE.Vector2(x, y)));
+    const geo = new THREE.ShapeGeometry(sh); geo.rotateX(Math.PI / 2);
+    const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color(ROOMC[r.type]).lerp(new THREE.Color(0xffffff), .2), map: texCache[fk], roughness: .8, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1 });
+    const m = new THREE.Mesh(geo, mat); m.position.y = 0.005; m.receiveShadow = true; model.add(m);
+    const [cx, cz] = centroid(r.poly), xs = r.poly.map(p => p[0]), zs = r.poly.map(p => p[1]);
+    const lb = label(r.name || RNAME[r.type], area(r.poly).toFixed(1) + ' m²'); lb.position.set(cx, H + .5, cz); model.add(lb);
+    if (furn) furnish(r, cx, cz, Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs));
+  }
+  // walls with openings
+  for (const w of plan.walls) {
+    const dx = w.x2 - w.x1, dz = w.y2 - w.y1, L = Math.hypot(dx, dz); if (L < .01) continue;
+    const ux = dx / L, uz = dz / L, ry = -Math.atan2(dz, dx), grp = new THREE.Group();
+    const piece = (s, e, h0, h1, mat = M.wall, th = T) => { if (e - s < .005 || h1 - h0 < .005) return; const u = (s + e) / 2; bx(e - s, h1 - h0, th, mat, w.x1 + ux * u, (h0 + h1) / 2, w.y1 + uz * u, ry, grp); };
+    const ops = plan.openings.filter(o => o.wall === w.id).sort((a, b) => a.t - b.t);
+    let cur = -T / 2;
+    for (const o of ops) {
+      const s = Math.max(cur, o.t - o.len / 2), e = Math.min(L, o.t + o.len / 2); if (e <= s) continue;
+      piece(cur, s, 0, H);
+      if (o.kind === 'door') {
+        piece(s, e, Math.min(D, H), H);
+        const hx = w.x1 + ux * s, hz = w.y1 + uz * s, hinge = new THREE.Group(); hinge.position.set(hx, 0, hz); hinge.rotation.y = ry - 0.6; grp.add(hinge);
+        bx(e - s - .02, Math.min(D, H) - .02, .04, M.door, (e - s) / 2, Math.min(D, H) / 2, 0, 0, hinge);
+      } else {
+        const top = Math.min(H - .25, S + 1.4);
+        piece(s, e, 0, S); piece(s, e, top, H);
+        piece(s, e, S, top, M.glass, .02); piece(s, e, S - .03, S, M.frame, T + .04);
+        piece(s, s + .05, S, top, M.frame, T * .6); piece(e - .05, e, S, top, M.frame, T * .6); piece(s, e, top, top + .05, M.frame, T * .6);
+      }
+      cur = e;
+    }
+    piece(cur, L + T / 2, 0, H);
+    piece(-T / 2, L + T / 2, H, H + .015, M.cap, T + .002);
+    model.add(grp);
+  }
+  // camera framing + shadow box
+  const cxm = (x0 + x1) / 2, czm = (y0 + y1) / 2, span = Math.max(4, x1 - x0, y1 - y0);
+  sun.position.set(cxm + span * .6, span * 1.4, czm + span * .9); sun.target.position.set(cxm, 0, czm);
+  const sc = sun.shadow.camera; sc.left = sc.bottom = -span; sc.right = sc.top = span; sc.near = .1; sc.far = span * 5; sc.updateProjectionMatrix();
+  $('stats').textContent = plan.walls.length ? `${plan.walls.length} tường · ${plan.openings.filter(o => o.kind === 'door').length} cửa đi · ${plan.openings.filter(o => o.kind === 'window').length} cửa sổ · ${(plan.rooms.reduce((a, r) => a + area(r.poly), 0) || (x1 - x0) * (y1 - y0)).toFixed(1)} m²` : 'Chưa có tường';
+  return { cxm, czm, span };
+}
+function bounds2() { let a = [Infinity, Infinity, -Infinity, -Infinity]; for (const w of plan.walls) { a = [Math.min(a[0], w.x1, w.x2), Math.min(a[1], w.y1, w.y2), Math.max(a[2], w.x1, w.x2), Math.max(a[3], w.y1, w.y2)]; } return a; }
+let frame = null, mode = 'persp';
+function aim(f, m = mode) {
+  if (!f) return;
+  ctl.target.set(f.cxm, 0, f.czm);
+  if (m === 'top') cam.position.set(f.cxm, f.span * 1.9, f.czm + .001);
+  else cam.position.set(f.cxm + f.span * .7, f.span * 1.2, f.czm + f.span * 1.45);
+  ctl.update();
+}
+function size3() { const r = box3.getBoundingClientRect(); if (!r.width) return; renderer.setSize(r.width, r.height); cam.aspect = r.width / r.height; cam.updateProjectionMatrix(); }
+const ro = new ResizeObserver(() => { size3(); fit(); draw2d(); }); ro.observe(box3); ro.observe(cv);
+function bgColor() { const dark = matchMedia('(prefers-color-scheme: dark)').matches && document.documentElement.dataset.theme !== 'light' || document.documentElement.dataset.theme === 'dark'; scene.background = new THREE.Color(dark ? 0x232322 : 0xe4e4e0); }
+new MutationObserver(bgColor).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+bgColor();
+let spin = false;
+(function loop() { requestAnimationFrame(loop); if (spin) { const t = ctl.target, p = cam.position, a = 0.003, dx = p.x - t.x, dz = p.z - t.z; p.x = t.x + dx * Math.cos(a) - dz * Math.sin(a); p.z = t.z + dx * Math.sin(a) + dz * Math.cos(a); } ctl.update(); renderer.render(scene, cam); })();
+const vb = id => ['vPersp', 'vTop'].forEach(x => $(x).setAttribute('aria-pressed', x === id));
+$('vPersp').onclick = () => { mode = 'persp'; vb('vPersp'); aim(frame); };
+$('vTop').onclick = () => { mode = 'top'; vb('vTop'); aim(frame); };
+
+let pendingAim = true, tmr;
+function changed() {
+  fit(); draw2d();
+  clearTimeout(tmr);
+  tmr = setTimeout(() => {
+    const f = build(), moved = !frame || Math.abs(f.span - frame.span) > .5 || Math.hypot(f.cxm - frame.cxm, f.czm - frame.czm) > .5;
+    frame = f; if (pendingAim || moved) { aim(f); pendingAim = false; }
+    save();
+  }, 60);
+}
+['wallH', 'wallT', 'doorH', 'sill', 'furn', 'floorT'].forEach(id => $(id).addEventListener('input', changed));
+$('imgW').addEventListener('change', () => { fit(); draw2d(); });
+
+/* ---------- persistence ---------- */
+function save() {
+  try { localStorage.setItem('plan3d', JSON.stringify({ plan, uid })); } catch (e) {}
+}
+const hot = window.claude?.hot;
+hot?.snapshot?.(() => ({ plan, uid, p: ['wallH', 'wallT', 'doorH', 'sill', 'furn', 'floorT', 'imgW', 'thr'].map(i => $(i).value) }));
+function start(d) {
+  if (d && d.p) ['wallH', 'wallT', 'doorH', 'sill', 'furn', 'floorT', 'imgW', 'thr'].forEach((i, k) => $(i).value = d.p[k]);
+  loadSample(true);
+  let saved = d && d.plan ? d : null;
+  if (!saved) { try { saved = JSON.parse(localStorage.getItem('plan3d') || 'null'); } catch (e) {} }
+  if (saved && saved.plan && saved.plan.walls && saved.plan.walls.length) { plan = saved.plan; uid = saved.uid || 1e4; hist.length = 0; changed(); say('Đã mở lại bản vẽ lần trước. Bấm "Bản vẽ mẫu" hoặc tải ảnh mới để bắt đầu lại.'); }
+  else { hist.length = 0; say('Căn hộ mẫu 2 phòng ngủ, 12 × 8,4 m. Xoay mô hình bằng chuột, hoặc tải ảnh mặt bằng của bạn lên.'); }
+}
+hot?.ready ? hot.ready(start) : start(hot?.data ?? {});
+}
+</script>
+</body>
+</html>
